@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Reminder & Notes</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+        
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        
+        .notification {
+            animation: slideIn 0.3s ease-out;
+        }
+        
+        @keyframes slideIn {
+            from {
+                transform: translateX(100%);
+                opacity: 0;
+            }
+            to {
+                transform: translateX(0);
+                opacity: 1;
+            }
+        }
+        
+        .fade-out {
+            animation: fadeOut 0.3s ease-out forwards;
+        }
+        
+        @keyframes fadeOut {
+            from {
+                opacity: 1;
+                transform: scale(1);
+            }
+            to {
+                opacity: 0;
+                transform: scale(0.95);
+            }
+        }
+        
+        .reminder-item {
+            transition: all 0.2s ease;
+        }
+        
+        .reminder-item:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 25px rgba(0, 0, 0, 0.1);
+        }
+    </style>
+</head>
+<body class="bg-gradient-to-br from-blue-50 to-indigo-100 min-h-screen">
+    <!-- Notification Container -->
+    <div id="notificationContainer" class="fixed top-4 right-4 z-50 space-y-2"></div>
+    
+    <div class="container mx-auto px-4 py-8 max-w-4xl">
+        <!-- Header -->
+        <div class="text-center mb-8">
+            <h1 class="text-4xl font-bold text-gray-800 mb-2">📝 Reminder & Notes</h1>
+            <p class="text-gray-600">Stay organized with smart reminders and quick notes</p>
+        </div>
+        
+        <!-- Add New Item Form -->
+        <div class="bg-white rounded-xl shadow-lg p-6 mb-8">
+            <div class="flex flex-col md:flex-row gap-4">
+                <div class="flex-1">
+                    <input type="text" id="itemTitle" placeholder="Enter reminder or note title..." 
+                           class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none">
+                </div>
+                <div class="flex-1">
+                    <textarea id="itemDescription" placeholder="Add description (optional)..." 
+                              class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none resize-none" rows="1"></textarea>
+                </div>
+                <div class="flex gap-2">
+                    <input type="datetime-local" id="reminderTime" 
+                           class="px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none">
+                    <button onclick="addItem()" 
+                            class="bg-blue-600 hover:bg-blue-700 text-white px-6 py-3 rounded-lg font-medium transition-colors whitespace-nowrap">
+                        ➕ Add
+                    </button>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Filter Tabs -->
+        <div class="flex flex-wrap gap-2 mb-6">
+            <button onclick="filterItems('all')" id="filterAll" 
+                    class="filter-btn bg-blue-600 text-white px-4 py-2 rounded-lg font-medium transition-colors">
+                All Items
+            </button>
+            <button onclick="filterItems('reminders')" id="filterReminders" 
+                    class="filter-btn bg-gray-200 text-gray-700 hover:bg-gray-300 px-4 py-2 rounded-lg font-medium transition-colors">
+                Reminders
+            </button>
+            <button onclick="filterItems('notes')" id="filterNotes" 
+                    class="filter-btn bg-gray-200 text-gray-700 hover:bg-gray-300 px-4 py-2 rounded-lg font-medium transition-colors">
+                Notes Only
+            </button>
+            <button onclick="filterItems('completed')" id="filterCompleted" 
+                    class="filter-btn bg-gray-200 text-gray-700 hover:bg-gray-300 px-4 py-2 rounded-lg font-medium transition-colors">
+                Completed
+            </button>
+        </div>
+        
+        <!-- Items Container -->
+        <div id="itemsContainer" class="space-y-4">
+            <!-- Items will be dynamically added here -->
+        </div>
+        
+        <!-- Empty State -->
+        <div id="emptyState" class="text-center py-12 hidden">
+            <div class="text-6xl mb-4">📋</div>
+            <h3 class="text-xl font-semibold text-gray-600 mb-2">No items yet</h3>
+            <p class="text-gray-500">Add your first reminder or note above!</p>
+        </div>
+    </div>
+
+    <script>
+        let items = JSON.parse(localStorage.getItem('reminderNotes')) || [];
+        let currentFilter = 'all';
+        let notificationPermission = false;
+        
+        // Request notification permission on load
+        window.addEventListener('load', () => {
+            if ('Notification' in window) {
+                if (Notification.permission === 'default') {
+                    Notification.requestPermission().then(permission => {
+                        notificationPermission = permission === 'granted';
+                        if (notificationPermission) {
+                            showNotification('Notifications enabled! You\'ll get alerts for your reminders.', 'success');
+                        }
+                    });
+                } else {
+                    notificationPermission = Notification.permission === 'granted';
+                }
+            }
+            
+            renderItems();
+            checkReminders();
+            setInterval(checkReminders, 30000); // Check every 30 seconds
+        });
+        
+        function addItem() {
+            const title = document.getElementById('itemTitle').value.trim();
+            const description = document.getElementById('itemDescription').value.trim();
+            const reminderTime = document.getElementById('reminderTime').value;
+            
+            if (!title) {
+                showNotification('Please enter a title!', 'error');
+                return;
+            }
+            
+            const item = {
+                id: Date.now(),
+                title,
+                description,
+                reminderTime: reminderTime || null,
+                completed: false,
+                createdAt: new Date().toISOString(),
+                notified: false
+            };
+            
+            items.unshift(item);
+            saveItems();
+            renderItems();
+            
+            // Clear form
+            document.getElementById('itemTitle').value = '';
+            document.getElementById('itemDescription').value = '';
+            document.getElementById('reminderTime').value = '';
+            
+            showNotification(reminderTime ? 'Reminder added successfully!' : 'Note added successfully!', 'success');
+        }
+        
+        function deleteItem(id) {
+            items = items.filter(item => item.id !== id);
+            saveItems();
+            renderItems();
+            showNotification('Item deleted!', 'info');
+        }
+        
+        function toggleComplete(id) {
+            const item = items.find(item => item.id === id);
+            if (item) {
+                item.completed = !item.completed;
+                saveItems();
+                renderItems();
+                showNotification(item.completed ? 'Item completed!' : 'Item marked as pending!', 'success');
+            }
+        }
+        
+        function editItem(id) {
+            const item = items.find(item => item.id === id);
+            if (!item) return;
+            
+            const newTitle = prompt('Edit title:', item.title);
+            if (newTitle !== null && newTitle.trim()) {
+                item.title = newTitle.trim();
+                
+                const newDescription = prompt('Edit description:', item.description || '');
+                if (newDescription !== null) {
+                    item.description = newDescription.trim();
+                }
+                
+                saveItems();
+                renderItems();
+                showNotification('Item updated!', 'success');
+            }
+        }
+        
+        function filterItems(filter) {
+            currentFilter = filter;
+            
+            // Update filter buttons
+            document.querySelectorAll('.filter-btn').forEach(btn => {
+                btn.className = 'filter-btn bg-gray-200 text-gray-700 hover:bg-gray-300 px-4 py-2 rounded-lg font-medium transition-colors';
+            });
+            document.getElementById('filter' + filter.charAt(0).toUpperCase() + filter.slice(1)).className = 'filter-btn bg-blue-600 text-white px-4 py-2 rounded-lg font-medium transition-colors';
+            
+            renderItems();
+        }
+        
+        function renderItems() {
+            const container = document.getElementById('itemsContainer');
+            const emptyState = document.getElementById('emptyState');
+            
+            let filteredItems = items;
+            
+            switch(currentFilter) {
+                case 'reminders':
+                    filteredItems = items.filter(item => item.reminderTime && !item.completed);
+                    break;
+                case 'notes':
+                    filteredItems = items.filter(item => !item.reminderTime);
+                    break;
+                case 'completed':
+                    filteredItems = items.filter(item => item.completed);
+                    break;
+            }
+            
+            if (filteredItems.length === 0) {
+                container.innerHTML = '';
+                emptyState.classList.remove('hidden');
+                return;
+            }
+            
+            emptyState.classList.add('hidden');
+            
+            container.innerHTML = filteredItems.map(item => {
+                const isReminder = item.reminderTime;
+                const reminderDate = isReminder ? new Date(item.reminderTime) : null;
+                const isOverdue = isReminder && reminderDate < new Date() && !item.completed;
+                
+                return `
+                    <div class="reminder-item bg-white rounded-xl shadow-md p-6 ${item.completed ? 'opacity-75' : ''} ${isOverdue ? 'border-l-4 border-red-500' : ''}">
+                        <div class="flex items-start justify-between gap-4">
+                            <div class="flex-1">
+                                <div class="flex items-center gap-3 mb-2">
+                                    <button onclick="toggleComplete(${item.id})" 
+                                            class="w-6 h-6 rounded-full border-2 ${item.completed ? 'bg-green-500 border-green-500' : 'border-gray-300 hover:border-green-400'} flex items-center justify-center transition-colors">
+                                        ${item.completed ? '<span class="text-white text-sm">✓</span>' : ''}
+                                    </button>
+                                    <h3 class="text-lg font-semibold ${item.completed ? 'line-through text-gray-500' : 'text-gray-800'}">${item.title}</h3>
+                                    ${isReminder ? '<span class="bg-blue-100 text-blue-800 px-2 py-1 rounded-full text-xs font-medium">⏰ Reminder</span>' : '<span class="bg-gray-100 text-gray-600 px-2 py-1 rounded-full text-xs font-medium">📝 Note</span>'}
+                                    ${isOverdue ? '<span class="bg-red-100 text-red-800 px-2 py-1 rounded-full text-xs font-medium">⚠️ Overdue</span>' : ''}
+                                </div>
+                                ${item.description ? `<p class="text-gray-600 mb-3 ${item.completed ? 'line-through' : ''}">${item.description}</p>` : ''}
+                                ${isReminder ? `
+                                    <div class="flex items-center gap-2 text-sm text-gray-500">
+                                        <span>🕒</span>
+                                        <span>${reminderDate.toLocaleDateString()} at ${reminderDate.toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}</span>
+                                    </div>
+                                ` : ''}
+                                <div class="text-xs text-gray-400 mt-2">
+                                    Created: ${new Date(item.createdAt).toLocaleDateString()}
+                                </div>
+                            </div>
+                            <div class="flex gap-2">
+                                <button onclick="editItem(${item.id})" 
+                                        class="text-blue-600 hover:text-blue-800 p-2 rounded-lg hover:bg-blue-50 transition-colors">
+                                    ✏️
+                                </button>
+                                <button onclick="deleteItem(${item.id})" 
+                                        class="text-red-600 hover:text-red-800 p-2 rounded-lg hover:bg-red-50 transition-colors">
+                                    🗑️
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+        
+        function checkReminders() {
+            const now = new Date();
+            
+            items.forEach(item => {
+                if (item.reminderTime && !item.completed && !item.notified) {
+                    const reminderTime = new Date(item.reminderTime);
+                    
+                    if (now >= reminderTime) {
+                        item.notified = true;
+                        
+                        // Browser notification
+                        if (notificationPermission) {
+                            new Notification('Reminder: ' + item.title, {
+                                body: item.description || 'You have a reminder!',
+                                icon: 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><text y=".9em" font-size="90">⏰</text></svg>'
+                            });
+                        }
+                        
+                        // In-app notification
+                        showNotification(`Reminder: ${item.title}`, 'reminder');
+                        
+                        saveItems();
+                        renderItems();
+                    }
+                }
+            });
+        }
+        
+        function showNotification(message, type = 'info') {
+            const container = document.getElementById('notificationContainer');
+            const notification = document.createElement('div');
+            
+            const colors = {
+                success: 'bg-green-500',
+                error: 'bg-red-500',
+                info: 'bg-blue-500',
+                reminder: 'bg-purple-500'
+            };
+            
+            const icons = {
+                success: '✅',
+                error: '❌',
+                info: 'ℹ️',
+                reminder: '⏰'
+            };
+            
+            notification.className = `notification ${colors[type]} text-white px-4 py-3 rounded-lg shadow-lg flex items-center gap-2 max-w-sm`;
+            notification.innerHTML = `
+                <span>${icons[type]}</span>
+                <span class="flex-1">${message}</span>
+                <button onclick="this.parentElement.remove()" class="text-white hover:text-gray-200 ml-2">×</button>
+            `;
+            
+            container.appendChild(notification);
+            
+            // Auto remove after 5 seconds
+            setTimeout(() => {
+                if (notification.parentElement) {
+                    notification.classList.add('fade-out');
+                    setTimeout(() => notification.remove(), 300);
+                }
+            }, 5000);
+        }
+        
+        function saveItems() {
+            localStorage.setItem('reminderNotes', JSON.stringify(items));
+        }
+        
+        // Allow Enter key to add items
+        document.getElementById('itemTitle').addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') addItem();
+        });
+        
+        document.getElementById('itemDescription').addEventListener('keypress', (e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                addItem();
+            }
+        });
+    </script>
+<script>(function(){function c(){var b=a.contentDocument||a.contentWindow.document;if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'97ecebdad3328016',t:'MTc1NzgyMTgzOS4wMDAwMDA='};var a=document.createElement('script');a.nonce='';a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+</html>
